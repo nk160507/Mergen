@@ -1,0 +1,134 @@
+
+
+### Application Overview: **Mergen (Compiler Error Translator & Automated Incident Triage System)**
+
+**Mergen** is an enterprise-grade developer productivity and automated incident response platform. It monitors compilation builds, scans distributed application logs, extracts and normalizes stack traces into recurring signatures, leverages **Google Gemini AI** (with a built-in heuristic synthesis fallback) to triage severity and pinpoint root causes, and routes interactive incident notifications to eligible on-call engineers via an embedded web server and SMTP email.
+
+---
+
+### 1. Technical Specifications & Stack
+
+| Dimension | Specification | Details |
+| :--- | :--- | :--- |
+| **Language & Runtime** | Java 17 (LTS) | `maven.compiler.source / target: 17` |
+| **Build Tool** | Apache Maven | Standard Maven build (`pom.xml`) |
+| **Desktop GUI** | Java Swing (AWT / Swing EDT) | Native Look & Feel, multi-tab layout, asynchronous workers |
+| **Web Server** | Embedded `com.sun.net.httpserver` | Ephemeral port fallback (default `8080`), HTML5/CSS triage UI |
+| **Database** | MySQL 8.x + HikariCP (v5.1.0) | Resilient connection pooling, auto-creation, auto-migration |
+| **AI / LLM Integration** | Google Gemini (`gemini-2.5-flash`) | REST endpoint via Jackson Databind + built-in fallback engine |
+| **Email / Notification** | Jakarta Mail API (2.1.3) + Angus Mail | SMTP, STARTTLS, HTML-formatted templates |
+| **JSON Serialization** | FasterXML Jackson (2.17.0) | JSR-310 (Java 8 date/time) module support |
+| **Testing Framework** | JUnit Jupiter (5.10.0) + Mockito (5.12.0) | Comprehensive unit test suite across DAO, web, and logic layers |
+
+---
+
+### 2. Core Modules & Key Features
+
+#### A. Build Console Watcher & Process Manager
+- **Live Build Execution:** Spawns compile commands (e.g., `javac`, `mvn compile`) in dedicated background worker threads (`BuildProcessManager`).
+- **Standard Error Stream Sniffing:** Intercepts `stderr` in real time without blocking standard output.
+- **Process Lifecycle Control:** Start, monitor, and gracefully terminate (`destroy` / `waitFor`) running build processes.
+- **Real-Time Error Capture:** Passes raw compiler errors to an asynchronous event listener (`OnErrorCapturedListener`).
+
+#### B. Log File Scanner & Deduplication Engine
+- **Recursive Directory Scanner:** Scans target application workspaces up to 4 directory levels deep for log files (`.log`, `.txt`, `.err`, `.out`, `.trace`).
+- **Smart Sorting:** Automatically sorts discovered log files by last-modified timestamp (newest first).
+- **Log Block Parser:** Extracts multi-line exception headers, stack traces (`at ...`, `Caused by:`), and compiler errors into structured `ErrorRecord` instances.
+- **Regex Signature Normalization:** Strips variable data (timestamps, line numbers, thread names, hex memory addresses) using `LogParser.generateNormalizedSignature` to yield a stable signature for exact recurrence detection.
+
+#### C. Intelligent Error Parsing & Explanations
+- **Single & Multi-line Error Parsing:** Uses regular expressions to parse `javac` and runtime errors into `file`, `line`, `message`, and `category`.
+- **Automated Categorization:** Classifies issues into *Type Mismatch*, *Missing Symbol*, *Syntax Error*, *Missing Package*, *Null Pointer*, *Database / SQL Error*, *Connection Pool Exhaustion*, or *General*.
+- **Instant Diagnostic Advice:** Built-in plain-text explanations and remediation steps for standard Java errors.
+
+#### D. AI-Powered Diagnostics & Severity Classification
+- **Google Gemini Integration (`gemini-2.5-flash`):**
+  - Sends contextual JSON payloads (`sourceModule`, `stackTrace`, `recentSystemLogs`, `recurrenceCount`) to Google Generative Language APIs.
+  - Dynamically extracts calibrated severity ratings (1 to 5), architectural impact summaries, and suspected components with failure probabilities.
+- **Resilient Fallback Synthesis Engine:**
+  - If the Gemini API key is missing, offline, or rate-limited, the system executes an internal heuristic engine (`synthesizeGeminiAssessment`) that generates structured root-cause diagnostics without failing.
+
+#### E. 5-Step Automated Incident Orchestration Pipeline
+The core engine (`IncidentOrchestrator`) executes a structured 5-step triage pipeline:
+1. **Context & Recurrence Check:** Normalizes the error signature and queries MySQL `error_history` to verify if the incident has occurred before and track occurrence counts.
+2. **LLM Classification:** Evaluates severity (1–5) and ranks suspected faulty components.
+3. **On-Call Engineer Matching:** Queries MySQL `developers` for active engineers whose `seniority_level >= incident_severity`.
+4. **Web Triage Registration:** Generates a unique incident ID (`inc-xxxxxxxx`), boots the web server if dormant, registers the incident in-memory, and crafts an inspection URL (`http://localhost:8080/incident?id=...`).
+5. **Notification Dispatch & Auditing:** Sends HTML alert emails via Jakarta Mail and logs audit records (`SENT`, `FAILED`, `DELIVERED`) in the `incident_notifications` database table.
+
+#### F. Embedded Web Server & Web Triage UI
+- **Zero-Dependency HTTP Server:** Runs on lightweight Java HTTP Server (`IncidentWebServer`).
+- **Port Conflict Handling:** Binds to configured port (default `8080`) and automatically falls back to an OS-assigned ephemeral port if port 8080 is occupied.
+- **Interactive Triage Dashboard (`/incident?id=...`):**
+  - Visual severity badges (Low, Medium, High, Critical).
+  - Component checklist with probability score bars and diagnostic rationale.
+  - Formatted stack trace and log viewer.
+  - Root `/` redirect to active demo/latest incidents.
+
+#### G. Desktop Dashboard (Swing GUI)
+The primary user interface (`DesktopDashboard`) is organized into three tabs:
+1. **Legacy Console Watcher & Log Scanner:**
+   - Command launcher with run/stop controls.
+   - File system directory browser for scanning application logs.
+   - Raw log terminal with parse action.
+   - Captured Errors table and detailed explanation preview.
+   - Dedicated Single-LLM (Google Gemini) diagnostic panel with model status, severity badges, and suspected components.
+   - One-click **"Forward to Incident Triage"** pipeline handoff.
+2. **Incident Triage & Diagnostics:**
+   - Source module, stack trace, and log input areas.
+   - Interactive progress bar and live execution console logging each pipeline step.
+   - Real-time Dispatch Summary Card with direct buttons to launch the web triage URL in the default browser.
+   - Historical session incident log.
+3. **On-Call Developers & Notification History:**
+   - Live editable/refreshable view of the `developers` directory.
+   - Notification audit log tracking incident dispatch timestamps, developer names, and delivery statuses.
+   - Real-time statistics counters (total active staff, seniority breakdown, delivery rate).
+
+#### H. Background Services Watchdog (`ServiceStarter`)
+- Probes required infrastructure ports (e.g., MySQL port `3306`) upon startup.
+- Detects host operating system (Windows, Linux, macOS).
+- Automatically invokes OS service managers (`net start MySQL80` / `MySQL` / `MySQL57` on Windows, `systemctl` on Linux, `brew services` on macOS) before initializing database connection pools.
+
+---
+
+### 3. Database Schema Specifications (`incident_db`)
+
+The application defines and automatically provisions three relational tables:
+
+```sql
+-- 1. On-call engineering roster
+CREATE TABLE developers (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    seniority_level INT NOT NULL,   -- 1 (Junior) to 5 (Principal / Lead)
+    is_active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+-- 2. Deduplicated recurring error registry
+CREATE TABLE error_history (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    error_log TEXT NOT NULL,
+    logged_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    application_name VARCHAR(200) NOT NULL,
+    normalized_signature VARCHAR(500) NOT NULL,
+    frequency_count INT NOT NULL DEFAULT 1,
+    UNIQUE KEY uq_norm_sig (normalized_signature)
+);
+
+-- 3. Notification dispatch audit trail
+CREATE TABLE incident_notifications (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    incident_id INT NOT NULL,
+    developer_id INT NOT NULL,
+    notified_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    delivery_status VARCHAR(50) NOT NULL,  -- 'SENT', 'DELIVERED', 'FAILED'
+    FOREIGN KEY (developer_id) REFERENCES developers(id) ON DELETE CASCADE
+);
+```
+
+---
+
+### 4. Project Structure
+
+- **Main Application (`/`):** Houses the full desktop suite (`com.example.Main`), `DesktopDashboard` (3 tabs), MySQL DAOs, embedded web server, build process manager, and log parsers.

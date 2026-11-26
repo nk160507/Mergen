@@ -1,0 +1,45 @@
+# =========================================================================
+# Mergen - Incident Triage System Git Ignore
+# =========================================================================
+
+# Maven Build Artifacts & Bytecode
+target/
+**/target/
+*.class
+*.jar
+*.war
+*.ear
+
+# Eclipse IDE Configuration
+.classpath
+.project
+.settings/
+
+# IntelliJ IDEA & VS Code
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+.vscode/
+
+# Local & Sensitive Configuration (Credentials, Passwords, API Keys)
+# Keep your local credentials in these files; use *.properties.example as templates
+**/src/main/resources/config.properties
+**/src/main/resources/llm.properties
+**/src/main/resources/email.properties
+*.local.properties
+.env
+
+# Scratch, Temporary & Binary Files
+query
+*.log
+hs_err_pid*
+replay_pid*
+Java PBL Report/
+*.pptx
+
+# OS Generated Files
+Thumbs.db
+Desktop.ini
+.DS_Store
